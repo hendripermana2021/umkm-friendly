@@ -8,7 +8,7 @@ import { type AppTab } from "@/stores/use-app-store";
 const tabs: Array<{ key: AppTab; label: string; icon: typeof Home }> = [
   { key: "dashboard", label: "Home", icon: Home },
   { key: "transactions", label: "Catat", icon: ReceiptText },
-  { key: "stock", label: "Stok", icon: Boxes },
+  { key: "products", label: "Barang", icon: Boxes },
   { key: "debts", label: "Hutang", icon: HandCoins },
   { key: "scanner", label: "Scan", icon: Camera },
   { key: "reports", label: "Laporan", icon: BarChart3 },

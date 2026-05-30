@@ -6,6 +6,8 @@ export interface Transaction {
   businessId: string;
   title: string;
   amount: number;
+  quantity?: number;
+  productId?: number;
   type: TransactionType;
   category: string;
   date: string;
@@ -19,8 +21,8 @@ export interface Product {
   businessId: string;
   name: string;
   category: string;
-  stock: number;
-  minStock: number;
+  stock?: number;
+  minStock?: number;
   price: number;
   soldCount: number;
   updatedAt: string;

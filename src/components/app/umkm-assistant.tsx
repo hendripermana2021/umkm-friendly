@@ -5,7 +5,6 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useLiveQuery } from "dexie-react-hooks";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  AlertTriangle,
   Download,
   Mic,
   MicOff,
@@ -52,13 +51,15 @@ export function UmkmAssistant() {
   const businesses = useLiveQuery(() => db.business_profiles.toArray(), [], []);
   const activeBusiness = useMemo(() => businesses.find((item) => item.isActive) ?? businesses[0], [businesses]);
   const businessId = activeBusiness?.id;
-  const { summary, chart, bestProducts, lowStock, insights, transactions, products, debts, health } = useBusinessData(businessId);
+  const { summary, chart, bestProducts, insights, transactions, products, debts, health } = useBusinessData(businessId);
 
   const form = useForm<TransactionFormValue>({
     resolver: zodResolver(transactionSchema),
     defaultValues: {
       title: "",
       amount: 20000,
+      quantity: 1,
+      productId: undefined,
       category: "Penjualan",
       date: new Date().toISOString(),
       note: "",
@@ -82,6 +83,7 @@ export function UmkmAssistant() {
   const [ocrPreview, setOcrPreview] = useState("");
   const transactionInputRef = useRef<HTMLInputElement | null>(null);
   const titleRegister = form.register("title");
+  const watchedProductId = form.watch("productId");
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", darkMode);
@@ -116,10 +118,18 @@ export function UmkmAssistant() {
   const onSubmit = async (values: TransactionFormValue) => {
     if (!businessId) return;
 
+    const normalizedQuantity = Number(values.quantity);
+    const normalizedProductId =
+      values.productId === undefined || values.productId === null || values.productId === ""
+        ? undefined
+        : Number(values.productId);
+
     await transactionRepository.add({
       businessId,
       title: values.title,
       amount: Number(values.amount),
+      quantity: normalizedQuantity,
+      productId: normalizedProductId,
       category: values.category,
       date: values.date,
       note: values.note,
@@ -128,11 +138,23 @@ export function UmkmAssistant() {
       createdAt: new Date().toISOString(),
     });
 
+    if (values.type === "income" && normalizedProductId) {
+      const product = products.find((item) => item.id === normalizedProductId);
+      if (product?.id) {
+        await productRepository.update(product.id, {
+          soldCount: product.soldCount + normalizedQuantity,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    }
+
     form.reset({
       ...values,
       title: "",
       note: "",
       amount: 20000,
+      quantity: 1,
+      productId: undefined,
     });
 
     transactionInputRef.current?.focus();
@@ -144,6 +166,7 @@ export function UmkmAssistant() {
       businessId,
       title,
       amount,
+      quantity: 1,
       type,
       category: type === "income" ? "Penjualan" : "Operasional",
       date: new Date().toISOString(),
@@ -151,6 +174,31 @@ export function UmkmAssistant() {
       createdAt: new Date().toISOString(),
     });
     setActiveTab("dashboard");
+  };
+
+  const addQuickProductSale = async (productId: number, quantity: number) => {
+    if (!businessId) return;
+
+    const product = products.find((item) => item.id === productId);
+    if (!product?.id) return;
+
+    await transactionRepository.add({
+      businessId,
+      title: `Jual ${product.name}`,
+      amount: product.price * quantity,
+      quantity,
+      productId: product.id,
+      type: "income",
+      category: "Penjualan",
+      date: new Date().toISOString(),
+      paymentMethod: "cash",
+      createdAt: new Date().toISOString(),
+    });
+
+    await productRepository.update(product.id, {
+      soldCount: product.soldCount + quantity,
+      updatedAt: new Date().toISOString(),
+    });
   };
 
   const startVoiceInput = () => {
@@ -186,9 +234,7 @@ export function UmkmAssistant() {
     await productRepository.add({
       businessId,
       name: newProductName,
-      category: "Umum",
-      stock: 20,
-      minStock: 5,
+      category: "Barang Dijual",
       price: newProductPrice,
       soldCount: 0,
       updatedAt: new Date().toISOString(),
@@ -304,7 +350,7 @@ export function UmkmAssistant() {
 
   return (
     <div className="relative mx-auto min-h-screen w-full max-w-3xl px-4 pb-28 pt-6">
-      <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-72 bg-[radial-gradient(circle_at_top,_rgba(14,165,233,0.23),_transparent_65%)]" />
+      <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-72 bg-[radial-gradient(circle_at_top,rgba(14,165,233,0.23),transparent_65%)]" />
 
       <header className="mb-4 flex items-center justify-between">
         <div>
@@ -324,6 +370,7 @@ export function UmkmAssistant() {
           </div>
           <div className="mt-1 flex items-center gap-2">
             <select
+              title="Pilih bisnis aktif"
               className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900"
               value={activeBusiness?.id ?? ""}
               onChange={(event) => {
@@ -459,18 +506,13 @@ export function UmkmAssistant() {
                   </div>
                 </Card>
                 <Card>
-                  <CardTitle>Peringatan Stok</CardTitle>
+                  <CardTitle>Rekap Barang Terjual</CardTitle>
                   <div className="mt-2 space-y-2 text-xs">
-                    {lowStock.length ? (
-                      lowStock.slice(0, 3).map((item) => (
-                        <div key={item.id} className="flex items-center justify-between text-slate-600 dark:text-slate-300">
-                          <span>{item.name}</span>
-                          <Badge variant="warning">{item.stock}</Badge>
-                        </div>
-                      ))
-                    ) : (
-                      <p className="text-slate-500">Semua stok aman.</p>
-                    )}
+                    <p className="text-slate-500">Total item terjual</p>
+                    <p className="text-2xl font-bold text-slate-900 dark:text-slate-100">
+                      {products.reduce((acc, item) => acc + item.soldCount, 0)}
+                    </p>
+                    <p className="text-slate-500">Dari {products.length} barang dijual</p>
                   </div>
                 </Card>
               </div>
@@ -486,7 +528,26 @@ export function UmkmAssistant() {
 
               <div className="mb-3 grid grid-cols-2 gap-2">
                 <Button type="button" className="h-11 rounded-xl" onClick={() => void addQuickTransaction("income", 20000, "Jual cepat")}>+ Jual 20rb</Button>
-                <Button type="button" variant="secondary" className="h-11 rounded-xl" onClick={() => void addQuickTransaction("expense", 10000, "Beli cepat")}>- Beli 10rb</Button>
+                <Button type="button" variant="secondary" className="h-11 rounded-xl" onClick={() => void addQuickTransaction("expense", 50000, "Beli bahan baku")}>- Beli bahan 50rb</Button>
+              </div>
+
+              <div className="mb-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-900">
+                <p className="mb-2 text-xs font-semibold text-slate-700 dark:text-slate-200">Barang Dijual (tap untuk catat penjualan)</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {products.slice(0, 6).map((product) => (
+                    <Button
+                      key={product.id}
+                      type="button"
+                      variant="outline"
+                      className="h-10 justify-between rounded-xl text-xs"
+                      onClick={() => product.id && void addQuickProductSale(product.id, 1)}
+                    >
+                      <span className="truncate">{product.name}</span>
+                      <span>{formatIDR(product.price)}</span>
+                    </Button>
+                  ))}
+                </div>
+                {!products.length ? <p className="mt-2 text-xs text-slate-500">Belum ada barang dijual. Tambah di tab Barang.</p> : null}
               </div>
 
               <form className="space-y-2" onSubmit={form.handleSubmit(onSubmit)}>
@@ -494,17 +555,53 @@ export function UmkmAssistant() {
                   titleRegister.ref(el);
                   transactionInputRef.current = el;
                 }} />
-                <Input type="number" placeholder="Jumlah" {...form.register("amount")} />
                 <div className="grid grid-cols-2 gap-2">
+                  <Input type="number" placeholder="Jumlah uang" {...form.register("amount")} />
+                  <Input type="number" placeholder="Qty" {...form.register("quantity")} />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    title="Pilih barang dijual"
+                    className="h-12 rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
+                    value={watchedProductId === undefined || watchedProductId === null || watchedProductId === "" ? "" : String(watchedProductId)}
+                    onChange={(event) => {
+                      const val = event.target.value;
+                      if (!val) {
+                        form.setValue("productId", undefined);
+                        return;
+                      }
+                      const selectedId = Number(val);
+                      const selected = products.find((item) => item.id === selectedId);
+                      form.setValue("productId", selectedId);
+                      if (selected) {
+                        const qty = Number(form.getValues("quantity") || 1);
+                        form.setValue("title", `Jual ${selected.name}`);
+                        form.setValue("type", "income");
+                        form.setValue("category", "Penjualan");
+                        form.setValue("amount", selected.price * qty);
+                      }
+                    }}
+                  >
+                    <option value="">Pilih barang dijual</option>
+                    {products.map((product) => (
+                      <option key={product.id} value={product.id}>{product.name}</option>
+                    ))}
+                  </select>
                   <Input placeholder="Kategori" {...form.register("category")} />
-                  <select className="h-12 rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900" {...form.register("type")}>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    title="Tipe transaksi"
+                    className="h-12 rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
+                    {...form.register("type")}
+                  >
                     <option value="income">Pemasukan</option>
                     <option value="expense">Pengeluaran</option>
                   </select>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
                   <Input type="datetime-local" {...form.register("date")} />
-                  <select className="h-12 rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900" {...form.register("paymentMethod")}>
+                </div>
+                <div className="grid grid-cols-1 gap-2">
+                  <select title="Metode pembayaran" className="h-12 rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900" {...form.register("paymentMethod")}>
                     {paymentMethods.map((method) => (
                       <option key={method} value={method}>{method.toUpperCase()}</option>
                     ))}
@@ -552,7 +649,7 @@ export function UmkmAssistant() {
                     >
                       <div>
                         <p className="font-semibold text-slate-800 dark:text-slate-100">{tx.title}</p>
-                        <p className="text-xs text-slate-500">{new Date(tx.date).toLocaleString("id-ID")}</p>
+                        <p className="text-xs text-slate-500">{new Date(tx.date).toLocaleString("id-ID")} • Qty {tx.quantity ?? 1}</p>
                       </div>
                       <p className={cn("font-semibold", tx.type === "income" ? "text-emerald-600" : "text-orange-500")}>
                         {tx.type === "income" ? "+" : "-"} {formatIDR(tx.amount)}
@@ -564,14 +661,14 @@ export function UmkmAssistant() {
             </Card>
           ) : null}
 
-          {activeTab === "stock" && businessId ? (
+          {activeTab === "products" && businessId ? (
             <Card>
-              <CardTitle>Manajemen Stok Simple</CardTitle>
+              <CardTitle>Barang Dijual</CardTitle>
               <div className="mt-3 grid grid-cols-2 gap-2">
-                <Input placeholder="Nama produk" value={newProductName} onChange={(e) => setNewProductName(e.target.value)} />
-                <Input type="number" value={newProductPrice} onChange={(e) => setNewProductPrice(Number(e.target.value))} />
+                <Input placeholder="Nama barang/menu" value={newProductName} onChange={(e) => setNewProductName(e.target.value)} />
+                <Input type="number" placeholder="Harga jual" value={newProductPrice} onChange={(e) => setNewProductPrice(Number(e.target.value))} />
               </div>
-              <Button className="mt-2 h-11 w-full rounded-xl" onClick={() => void addProduct()}>Tambah Produk</Button>
+              <Button className="mt-2 h-11 w-full rounded-xl" onClick={() => void addProduct()}>Tambah Barang</Button>
 
               <div className="mt-4 space-y-2">
                 {products.length ? (
@@ -582,13 +679,12 @@ export function UmkmAssistant() {
                         <p className="text-xs text-slate-500">{formatIDR(item.price)}</p>
                       </div>
                       <div className="flex items-center gap-2">
-                        {item.stock <= item.minStock ? <AlertTriangle className="h-4 w-4 text-amber-500" /> : null}
-                        <Badge variant={item.stock <= item.minStock ? "warning" : "success"}>{item.stock}</Badge>
+                        <Badge variant="success">Terjual {item.soldCount}</Badge>
                       </div>
                     </div>
                   ))
                 ) : (
-                  <EmptyState title="Belum ada produk" description="Tambah produk untuk pantau stok" />
+                  <EmptyState title="Belum ada barang" description="Tambah barang/menu yang dijual agar penjualan bisa direkap otomatis" />
                 )}
               </div>
             </Card>
@@ -731,6 +827,8 @@ export function UmkmAssistant() {
 
       <button
         type="button"
+        title="Catat transaksi"
+        aria-label="Catat transaksi"
         className="fixed bottom-24 right-4 z-50 inline-flex h-14 w-14 items-center justify-center rounded-full bg-sky-600 text-white shadow-lg shadow-sky-600/40"
         onClick={() => {
           setActiveTab("transactions");

@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-export type AppTab = "dashboard" | "transactions" | "stock" | "debts" | "scanner" | "reports" | "backup";
+export type AppTab = "dashboard" | "transactions" | "products" | "debts" | "scanner" | "reports" | "backup";
 
 interface AppState {
   activeTab: AppTab;

@@ -97,4 +97,4 @@ export const bestSellingProducts = (products: Product[]) =>
   [...products].sort((a, b) => b.soldCount - a.soldCount).slice(0, 5);
 
 export const lowStockProducts = (products: Product[]) =>
-  products.filter((item) => item.stock <= item.minStock);
+  products.filter((item) => (item.stock ?? Number.POSITIVE_INFINITY) <= (item.minStock ?? 0));

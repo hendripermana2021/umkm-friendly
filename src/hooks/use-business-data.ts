@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { calculateSummary, buildDailyChart, bestSellingProducts, lowStockProducts } from "@/analytics/finance";
+import { calculateSummary, buildDailyChart, bestSellingProducts } from "@/analytics/finance";
 import { generateInsights, calculateFinancialHealth } from "@/ai/insight-engine";
 import { db } from "@/database/db";
 
@@ -29,7 +29,6 @@ export const useBusinessData = (businessId?: string) => {
     const summary = calculateSummary(transactions);
     const chart = buildDailyChart(transactions, 7);
     const bestProducts = bestSellingProducts(products);
-    const lowStock = lowStockProducts(products);
     const insights = generateInsights(businessId ?? "default", transactions, products);
     const health = calculateFinancialHealth(transactions, products);
 
@@ -37,7 +36,6 @@ export const useBusinessData = (businessId?: string) => {
       summary,
       chart,
       bestProducts,
-      lowStock,
       insights,
       health,
     };
